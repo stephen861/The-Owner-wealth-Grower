@@ -85,12 +85,8 @@ function checkLeads() {
 }
 
 function handleRenterLead_(msg) {
-  const body = msg.getPlainBody();
-  const name = match_(body, /Name:\s*(.+?)\s+Email:/);
-  const email = match_(body, /Email:\s*(\S+@\S+?)\s+Phone:/);
-  const phone = match_(body, /Phone:\s*([\d\-\(\)\s\.+]{7,})\s+Message:/);
-  const message = match_(body, /Message:\s*([\s\S]*?)\s*(?:Applicant details|\|)/);
-  const home = match_(body, /is interested in\s+(.+?),\s*[^,]+\.\s*/);
+  const lead = parseRenterLead_(msg.getPlainBody(), msg.getBody());
+  const name = lead.name, email = lead.email, phone = lead.phone, message = lead.message, home = lead.home;
   const facts = CONFIG.HOMES[home];
 
   let action;
@@ -106,6 +102,84 @@ function handleRenterLead_(msg) {
     }
   }
   log_([msg.getDate(), 'Renter Lead', home, name, phone, email, message, action]);
+}
+
+/**
+ * Reads a "New Renter Lead" email in either AffordableHousing format:
+ *  - old: "Name: X Email: Y Phone: Z Message: ... | Applicant details ..." on one line
+ *  - new (Nov 2026): bold labels on their own lines ("*Name:* X"), the message on
+ *    the line after "Message:", then "See Similar Leads" and "Message X <relay>".
+ * Falls back to the HTML body when the plain text gives no email. The prospect's
+ * message stops before any applicant details, so credit and income never get copied.
+ */
+function parseRenterLead_(plain, html) {
+  const a = parseLeadText_(plain || '');
+  if (a.email && a.home) return a;
+  const b = parseLeadText_(htmlToText_(html || ''));
+  return {
+    home: a.home || b.home, name: a.name || b.name, email: a.email || b.email,
+    phone: a.phone || b.phone, message: a.message || b.message,
+  };
+}
+
+const LEAD_STOP_ = /(?:Applicant details|See Similar Leads|Credit score:|Income:|Pets:|Lease Length:|Bedrooms:|Occupants:|To stop receiving|Manage my email|\bMessage\s+[^:<\[]{1,80}?\s*(?:<|\[\]\()|$)/;
+
+function parseLeadText_(text) {
+  const flat = String(text)
+    .replace(/\[\]\(([^)]*)\)/g, ' <$1> ')   // markdown-style links: [](url) -> <url>
+    .replace(/[*|]/g, ' ')                    // bold markers and table pipes
+    .replace(/\s+/g, ' ')
+    .trim();
+  const home = match_(flat, /is interested in\s+(.+?),\s*[^,]+?\.\s/);
+  let name = match_(flat, /\bName:\s*(.+?)\s+(?:Email|Phone|Message):/);
+  let email = match_(flat, /\bEmail:\s*(?:<?mailto:)?<?([^\s<>()]+@[^\s<>()]+?)>?(?=\s|$)/);
+  const phone = match_(flat, /\bPhone:\s*(\+?\(?\d[\d\-\(\)\.\s]{5,}\d)(?=\s+[A-Za-z]|\s*$)/);
+  const mm = flat.match(/\bMessage:\s*([\s\S]*)$/);
+  let message = '';
+  if (mm) {
+    const rest = mm[1];
+    const stop = rest.search(LEAD_STOP_);
+    message = (stop >= 0 ? rest.slice(0, stop) : rest).replace(/\s+/g, ' ').trim();
+  }
+  // "Message Debora allen <relay@convo.zillow.com>" button, in both formats.
+  const btn = flat.match(/\bMessage\s+([A-Za-z][^:<>\[\]]{0,80}?)\s*<\s*(?:mailto:)?([^\s<>()]+@[^\s<>()]+?)\s*>/);
+  if (btn) {
+    if (!email) email = btn[2].trim();
+    if (!name) name = btn[1].trim();
+  }
+  if (!name) name = match_(flat, /([A-Za-z][A-Za-z.'\- ]{0,60}?) is interested in /);
+  return { home: home, name: name, email: email, phone: phone, message: message };
+}
+
+function htmlToText_(html) {
+  return String(html)
+    .replace(/<a\b[^>]*href=["']mailto:([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, ' $2 <$1> ')
+    .replace(/<(?:style|script|head)\b[\s\S]*?<\/(?:style|script|head)>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<br\s*\/?>|<\/p>|<\/tr>|<\/h\d>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'")
+    .replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+}
+
+/**
+ * Read-only check: parses the AffordableHousing renter leads from the last 14 days
+ * and writes what it found to the run log. Sends nothing, logs nothing to the
+ * sheet, adds no labels. Emails show as the domain only.
+ */
+function debugParseLeads() {
+  const threads = GmailApp.search('from:donotreply@affordablehousing.com newer_than:14d subject:"New Renter Lead"');
+  threads.forEach(t => t.getMessages().forEach(msg => {
+    const l = parseRenterLead_(msg.getPlainBody(), msg.getBody());
+    Logger.log([
+      Utilities.formatDate(msg.getDate(), CONFIG.TIMEZONE, 'MM/dd HH:mm'),
+      'home=' + (l.home || '-') + (CONFIG.HOMES[l.home] ? ' (on list)' : ' (not on list)'),
+      'name=' + (l.name || '-'),
+      'email=' + (l.email ? '...@' + l.email.split('@')[1] : '-'),
+      'phone=' + (l.phone ? 'yes' : '-'),
+      'message=' + (l.message ? l.message.slice(0, 60) : '-'),
+    ].join(' | '));
+  }));
 }
 
 function handleMessageAlert_(msg) {
