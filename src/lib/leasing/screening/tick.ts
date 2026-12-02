@@ -34,7 +34,13 @@ export async function runScreeningTick(now = Date.now()): Promise<{ scored: numb
 
   if (!top) { // first run: baseline, score nothing old
     const max = screenings.reduce((m, s) => Math.max(m, s.id || 0), 0);
-    if (max) await prisma.screeningReview.create({ data: { rmScreeningId: max, score: "BASELINE" } });
+    if (max) {
+      await prisma.screeningReview.create({ data: { rmScreeningId: max, score: "BASELINE" } });
+      // One text so Stephen knows the reviewer is on and can see Rent Manager screenings.
+      const to = process.env.SCREENING_NOTIFY_PHONE;
+      if (to && twilioRestConfigured())
+        await sendSms(to, `FGW screening reviewer is on. Ava can see ${screenings.length} screenings in Rent Manager and will text you a score for each new one.`).catch(() => false);
+    }
     console.info("[screening] baseline set", { max, seen: screenings.length });
     return { scored: 0, skipped: screenings.length };
   }
