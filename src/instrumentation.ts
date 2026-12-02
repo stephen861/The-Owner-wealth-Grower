@@ -8,6 +8,7 @@ export async function register() {
   const { runTourTick } = await import("@/lib/leasing/tours");
   const { runFollowUpTick } = await import("@/lib/leasing/followups");
   const { runMoveDatesTick } = await import("@/lib/leasing/movedates");
+  const { runScreeningTick } = await import("@/lib/leasing/screening/tick");
   const tick = async () => {
     try {
       const r = await runTourTick();
@@ -15,6 +16,8 @@ export async function register() {
       const f = await runFollowUpTick();
       if (f.nudges) console.info("[follow-up tick]", f);
       await runMoveDatesTick(); // once a day after 6 AM Eastern
+      const sc = await runScreeningTick(); // every 30 min; off unless SCREENING_REVIEW_ENABLED=true
+      if (sc.scored) console.info("[screening tick]", sc);
     } catch (e) {
       console.error("[tours tick]", e);
     }

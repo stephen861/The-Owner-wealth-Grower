@@ -48,3 +48,18 @@ test("a search the report did not run shows as not in report", () => {
   assert.ok(!("evictions" in f));
   assert.deepEqual(scoreScreening({ ...f, gross_monthly_income: 6000, applicant_rent_share: 1500 }, undefined, T).not_in_report, ["eviction search"]);
 });
+
+import { toRmScreening } from "../src/lib/leasing/screening/reader";
+import { ownerText } from "../src/lib/leasing/screening/tick";
+
+test("reads a Rent Manager screening record", () => {
+  const s = toRmScreening({ ScreeningID: 271, Regarding: "Chelene Hurst", ScreeningReport: [{ ScreeningReportKey: "abc" }] });
+  assert.equal(s.id, 271);
+  assert.equal(s.applicant, "Chelene Hurst");
+  assert.equal(s.reportKey, "abc");
+});
+
+test("the text to Stephen names the score and says nothing went to the applicant", () => {
+  const r = scoreScreening({ ...base, applicant: "Pat Doe", property: "604 Racine Ave", credit_score: 520 }, undefined, T);
+  assert.equal(ownerText(300, r), "FGW screening #300: Pat Doe at 604 Racine Ave scores Conditional. credit score 520 (under 550). Your call; nothing was sent to the applicant.");
+});

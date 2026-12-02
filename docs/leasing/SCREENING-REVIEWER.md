@@ -33,3 +33,14 @@ orders or reruns a screening, or changes Rent Manager. The prospect chat has no 
 6. HTTP: POST to Ava `/api/leasing/screening` with screeningId, applicant, property, rentShare, report.
 7. Email Stephen only: "<Applicant> at <property>: <score>. <reason>." and record the id in the data store.
    No message to the applicant. A Decline or Conditional needs an FCRA adverse action notice, which Stephen sends.
+
+## Update Dec 2 2026: Ava reads Rent Manager herself (Stephen: "yes", no Make step)
+- `screening/reader.ts` lists screenings and downloads the report with Ava's own Rent Manager login (Martin AI user).
+- `screening/tick.ts` runs every 30 minutes inside Ava's tick: scores each new finished screening once, saves only the
+  score and reason (table ScreeningReview), and texts Stephen at SCREENING_NOTIFY_PHONE. First run sets a baseline and
+  scores nothing old.
+- Blocker found Dec 2: the Martin AI user has none of the screening privileges on (Users > Martin AI > Privileges >
+  Tenants / Prospects: Access Screenings, Access other users' screenings). Stephen turns them on; nothing else changes.
+- After that, run `npx tsx scripts/screening-check.ts` on Render's shell to confirm the list and report download.
+- Go-live (Stephen's yes): merge this branch into the branch Render deploys, set SCREENING_REVIEW_ENABLED=true and
+  SCREENING_NOTIFY_PHONE, redeploy. The Make scenario above is no longer needed.

@@ -315,3 +315,15 @@ model Tour {
 
   @@index([code])
 }
+
+// Staff-side screening reviewer: one row per Rent Manager screening Ava has scored.
+// Holds the score and the one-line reason only, never the report itself.
+model ScreeningReview {
+  id            String    @id @default(cuid())
+  rmScreeningId Int       @unique
+  applicant     String?
+  score         String    // Pass | Conditional | Decline | Needs info | BASELINE (existed before go-live; not scored)
+  reason        String?
+  notifiedAt    DateTime?
+  createdAt     DateTime  @default(now())
+}

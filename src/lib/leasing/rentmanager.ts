@@ -68,6 +68,20 @@ export async function rm(path: string, init: RequestInit = {}): Promise<{ status
   throw new Error("unreachable");
 }
 
+/** Like rm(), but returns the raw bytes (for PDF downloads). */
+export async function rmBinary(path: string): Promise<{ status: number; bytes: Buffer; contentType: string }> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const tok = token ?? (await authorize());
+    const res = await fetch(`${BASE}${path}`, {
+      headers: { Accept: "application/pdf, application/octet-stream, application/json", "X-RM12Api-ApiToken": tok },
+      signal: AbortSignal.timeout(60000),
+    });
+    if (res.status === 401 && attempt === 0) { token = null; continue; }
+    return { status: res.status, bytes: Buffer.from(await res.arrayBuffer()), contentType: res.headers.get("content-type") ?? "" };
+  }
+  throw new Error("unreachable");
+}
+
 function splitName(name: string | null, phone: string | null): { FirstName: string; LastName: string } {
   const clean = (name ?? "").replace(/\s+/g, " ").trim();
   if (!clean) return { FirstName: "Text lead", LastName: (phone ?? "").replace(/\D/g, "").slice(-4) || "Unknown" };
