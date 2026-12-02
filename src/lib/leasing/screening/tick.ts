@@ -3,7 +3,8 @@
  * score each once, and text Stephen the score and reason. Nothing goes to the applicant.
  *
  * Off unless SCREENING_REVIEW_ENABLED="true" and Ava's Rent Manager login is set.
- * SCREENING_NOTIFY_PHONE: Stephen's cell (E.164). Texts follow Ava's go-live switch (LEASING_LIVE /
+ * SCREENING_NOTIFY_PHONE: Stephen's cell (E.164); he alone approves.
+ * SCREENING_FYI_PHONES: optional, comma-separated (E.164): staff who get the same score as an FYI (George, Dec 2 2026). Texts follow Ava's go-live switch (LEASING_LIVE /
  * LEASING_TEST_NUMBERS), so add his number to LEASING_TEST_NUMBERS if Ava is still in dry run.
  * First run records every screening already in Rent Manager as BASELINE and scores none of them.
  */
@@ -23,6 +24,15 @@ export function ownerText(id: number, r: ScreeningScore): string {
   const where = r.property ? ` at ${r.property}` : "";
   return `FGW screening #${id}: ${who}${where} scores ${r.score}. ${r.reason}. Your call; nothing was sent to the applicant.`;
 }
+
+/** Same score for staff, worded as FYI: Stephen decides. */
+export function fyiText(id: number, r: ScreeningScore): string {
+  const who = r.applicant ?? "Applicant";
+  const where = r.property ? ` at ${r.property}` : "";
+  return `FYI, FGW screening #${id}: ${who}${where} scores ${r.score}. ${r.reason}. Stephen decides; nothing was sent to the applicant.`;
+}
+
+const fyiPhones = () => (process.env.SCREENING_FYI_PHONES ?? "").split(",").map((x) => x.trim()).filter(Boolean);
 
 let lastRun = 0;
 export async function runScreeningTick(now = Date.now()): Promise<{ scored: number; skipped: number }> {
@@ -58,6 +68,7 @@ export async function runScreeningTick(now = Date.now()): Promise<{ scored: numb
       const to = process.env.SCREENING_NOTIFY_PHONE;
       if (to && twilioRestConfigured() && (await sendSms(to, ownerText(s.id, r)).catch(() => false)))
         await prisma.screeningReview.update({ where: { id: row.id }, data: { notifiedAt: new Date() } });
+      if (twilioRestConfigured()) for (const p of fyiPhones()) await sendSms(p, fyiText(s.id, r)).catch(() => false);
       console.info("[screening] scored", { id: s.id, score: r.score }); // no report details in logs
       scored++;
     } catch (e) {
