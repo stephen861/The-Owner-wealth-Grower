@@ -1,0 +1,35 @@
+# Screening reviewer (Ava, staff side)
+
+Application first: lead gets ApplyNow -> AmRent screens in Rent Manager -> **Ava scores it** -> Stephen approves -> George books a showing.
+
+Ava only recommends. Stephen alone approves. Nothing here texts or emails an applicant, declines anyone,
+orders or reruns a screening, or changes Rent Manager. The prospect chat has no tool for it.
+
+## Rules (Stephen, final Dec 2 2026)
+`src/lib/leasing/screening/rules.ts` (mirror of `/mnt/project-files/screening-reviewer/rules.yaml`).
+- Decline: sex offense or sex offender registry (any time); violent crime against a child or elderly person (any time);
+  violent crime with injury within 7 years; eviction judgment within 3 years; identity not verified.
+- Conditional (Stephen decides): violent conviction older than 7 years; owes a past landlord (any amount, never auto-Decline);
+  non-medical collections over $3,000; credit score under 550; income under 2.5x the applicant's rent share.
+- Medical collections ignored. Only convictions count.
+- AmRent's bundle has no eviction search and no income, so those show as "Not in report".
+
+## Pieces
+- `screening/score.ts`: applies the rules (same results as the Python scorer; `tests/screening.test.ts`).
+- `screening/extract.ts`: Claude reads the report (text or PDF) into facts. No SSN, DOB, addresses or account numbers.
+- `POST /api/leasing/screening`: Make calls it. Header `X-Screening-Token`. Returns `{score, reason, ...}`. Stores nothing.
+
+## Switches (Render environment) - set only on Stephen's yes
+- `SCREENING_REVIEW_ENABLED=true` (off by default; route answers 503 when off)
+- `SCREENING_WEBHOOK_TOKEN` (24+ random characters; the same value goes in the Make keychain, never in chat)
+
+## Make scenario "FGW Screening Reviewer" (waits on the sam-api Rent Manager login in the Make keychain)
+1. Schedule: every 30 min, 8 AM-9 PM ET.
+2. HTTP: Rent Manager `POST /Authentication/AuthorizeUser` with the keychain login -> token.
+3. HTTP: list screenings finished since the last run (Rent Manager screening endpoint; confirm the exact path and
+   that the sam-api user may read screenings on the first test run).
+4. Data store "screenings scored": skip any screening id already scored (never score or rerun twice).
+5. HTTP: get the report (PDF or text) for each new screening.
+6. HTTP: POST to Ava `/api/leasing/screening` with screeningId, applicant, property, rentShare, report.
+7. Email Stephen only: "<Applicant> at <property>: <score>. <reason>." and record the id in the data store.
+   No message to the applicant. A Decline or Conditional needs an FCRA adverse action notice, which Stephen sends.

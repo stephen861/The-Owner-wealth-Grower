@@ -67,6 +67,7 @@ export function isPublicPath(pathname: string): boolean {
     pathname.startsWith("/chat/") ||
     pathname === "/api/leasing/sms" ||
     pathname === "/api/leasing/chat" ||
+    pathname === "/api/leasing/screening" || // own token check (SCREENING_WEBHOOK_TOKEN)
     pathname === "/login" ||
     pathname.startsWith("/_next/") ||
     pathname === "/favicon.ico"
