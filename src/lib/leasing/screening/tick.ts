@@ -10,9 +10,9 @@
 import { prisma } from "@/lib/prisma";
 import { rmEnabled } from "../rentmanager";
 import { sendSms, twilioRestConfigured } from "../twilio";
-import { downloadReport, listScreenings } from "./reader";
-import { extractFacts } from "./extract";
-import { scoreScreening, type ScreeningScore } from "./score";
+import { listScreenings } from "./reader";
+import { readResults, scoreRmResults } from "./rm-results";
+import { type ScreeningScore } from "./score";
 
 export function screeningReviewEnabled(): boolean {
   return process.env.SCREENING_REVIEW_ENABLED === "true" && rmEnabled();
@@ -50,11 +50,10 @@ export async function runScreeningTick(now = Date.now()): Promise<{ scored: numb
   let scored = 0, skipped = 0;
   for (const s of screenings) {
     if (!s.id || s.id <= baseline || done.has(s.id)) continue;
-    const rep = await downloadReport(s);
-    if (!rep.pdfBase64) { skipped++; continue; } // not finished yet; try again next run
     try {
-      const facts = await extractFacts({ pdfBase64: rep.pdfBase64 }, { applicant: s.applicant ?? undefined, report_id: String(s.id) });
-      const r = scoreScreening(facts);
+      const got = await readResults(s.id, s.rent);
+      if (!got.results) { skipped++; continue; } // no AmRent decision yet; try again next run
+      const r = scoreRmResults(got.results, { applicant: s.applicant, id: s.id });
       const row = await prisma.screeningReview.create({ data: { rmScreeningId: s.id, applicant: s.applicant, score: r.score, reason: r.reason } });
       const to = process.env.SCREENING_NOTIFY_PHONE;
       if (to && twilioRestConfigured() && (await sendSms(to, ownerText(s.id, r)).catch(() => false)))

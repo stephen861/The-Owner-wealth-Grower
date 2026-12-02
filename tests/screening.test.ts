@@ -63,3 +63,24 @@ test("the text to Stephen names the score and says nothing went to the applicant
   const r = scoreScreening({ ...base, applicant: "Pat Doe", property: "604 Racine Ave", credit_score: 520 }, undefined, T);
   assert.equal(ownerText(300, r), "FGW screening #300: Pat Doe at 604 Racine Ave scores Conditional. credit score 520 (under 550). Your call; nothing was sent to the applicant.");
 });
+
+import { scoreRmResults, toDecision } from "../src/lib/leasing/screening/rm-results";
+
+test("Rent Manager results: landlord debt and low score are Conditional", () => {
+  const r = scoreRmResults({ decisions: [{ applicantType: "Applicant", code: "Warning", text: "WARNING - RENTAL DEBT ON FILE.", annualIncome: null }], creditScores: [530], rent: 1700 });
+  assert.equal(r.score, "Conditional");
+  assert.equal(r.reason, 'owes a past landlord (AmRent: "WARNING - RENTAL DEBT ON FILE"); credit score 530 (under 550). Not checked automatically: income, criminal details, collection amounts');
+});
+
+test("Rent Manager results: clean applicant passes, criminal flag never auto-declines, registry declines", () => {
+  const clean = { applicantType: "Applicant", code: "Accept", text: "ACCEPT", annualIncome: 60000 };
+  assert.equal(scoreRmResults({ decisions: [clean], creditScores: [680], rent: 1500 }).score, "Pass");
+  assert.equal(scoreRmResults({ decisions: [{ ...clean, code: "Warning", text: "CRIMINAL RECORD FOUND" }], creditScores: [680], rent: 1500 }).score, "Conditional");
+  assert.equal(scoreRmResults({ decisions: [{ ...clean, code: "Decline", text: "SEX OFFENDER REGISTRY MATCH" }], creditScores: [680], rent: 1500 }).score, "Decline");
+  assert.match(scoreRmResults({ decisions: [{ ...clean, annualIncome: 30000 }], creditScores: [680], rent: 1500 }).reason, /income about \$2,500\/mo, under 2.5x the \$1,500 rent/);
+});
+
+test("toDecision keeps only decision and income, never SSN or birth date", () => {
+  const d = toDecision({ ApplicantType: "Applicant", DecisionCode: "Warning", DecisionText: "X", AnnualIncome: 1, SocialSecurityNumber: "000-00-0000", BirthDate: "2000-01-01", Street: "1 Main" });
+  assert.deepEqual(Object.keys(d).sort(), ["annualIncome", "applicantType", "code", "text"]);
+});

@@ -15,6 +15,7 @@ import { rm, rmBinary } from "../rentmanager";
 
 export type RmScreening = {
   id: number;
+  rent: number | null;
   applicant: string | null;
   status: string | null;
   completed: string | null;
@@ -33,6 +34,7 @@ export function toRmScreening(o: Record<string, unknown>): RmScreening {
   const account = (o.Account ?? null) as Record<string, unknown> | null;
   return {
     id: Number(pick(o, "ScreeningID", "ID")),
+    rent: typeof o.RentAmount === "number" && o.RentAmount > 0 ? o.RentAmount : null,
     applicant: (pick(o, "Regarding", "ApplicantName", "Name") as string | null) ?? ((account?.Name as string | undefined) ?? null),
     status: (pick(o, "Status", "ScreeningStatus", "Decision", "Result") as string | null) ?? null,
     completed: (pick(o, "CompletedDate", "ResponseDate", "UpdateDate", "CreateDate") as string | null) ?? null,
@@ -43,10 +45,10 @@ export function toRmScreening(o: Record<string, unknown>): RmScreening {
 
 /** Screenings with an ID above sinceId (newest work only). Empty when the login can't see screenings. */
 export async function listScreenings(sinceId = 0): Promise<{ status: number; screenings: RmScreening[] }> {
-  const q = new URLSearchParams({ filters: `ScreeningID,gt,${sinceId}`, embeds: "ScreeningReport,Account", orderingOptions: "ScreeningID" });
-  const r = await rm(`/Screenings?${q}`);
+  // Checked on Ava's server Dec 2 2026: orderingOptions makes this call 404, so sort here instead.
+  const r = await rm(`/Screenings?filters=ScreeningID,gt,${sinceId}`);
   const list = Array.isArray(r.data) ? (r.data as Record<string, unknown>[]) : [];
-  return { status: r.status, screenings: list.map(toRmScreening) };
+  return { status: r.status, screenings: list.map(toRmScreening).sort((a, b) => a.id - b.id) };
 }
 
 /** The finished report as a PDF (base64), or null if Rent Manager gives none yet. */

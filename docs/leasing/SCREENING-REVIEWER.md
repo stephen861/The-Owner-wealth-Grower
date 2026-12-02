@@ -44,3 +44,13 @@ orders or reruns a screening, or changes Rent Manager. The prospect chat has no 
 - After that, run `npx tsx scripts/screening-check.ts` on Render's shell to confirm the list and report download.
 - Go-live (Stephen's yes): merge this branch into the branch Render deploys, set SCREENING_REVIEW_ENABLED=true and
   SCREENING_NOTIFY_PHONE, redeploy. The Make scenario above is no longer needed.
+
+## Dec 2 2026, live: how it reads results (checked on Ava's server)
+- Martin AI can now see all screenings (117 on Dec 2). `/Screenings?filters=ScreeningID,gt,N` works; `orderingOptions` makes it 404.
+- The stored report (`/Screenings/{id}/ScreeningReport` -> DownloadURL, `.scn`) is encrypted, and the web app's
+  decrypting download isn't open to API logins. So the live reviewer scores from Rent Manager's own fields instead
+  (`rm-results.ts`): AmRent's DecisionCode/DecisionText and AnnualIncome (ScreeningDetails), the credit score
+  (ScreeningResponses) and RentAmount (Screenings). SSN/birth date on the details row are dropped on read.
+- Criminal details and collection amounts are not in those fields: a criminal flag from AmRent is Conditional with
+  "open the report to check it", never an automatic Decline. Each text names what wasn't checked.
+- `npx tsx scripts/screening-score.ts <id>` prints the text a screening would get, without texting or saving.
