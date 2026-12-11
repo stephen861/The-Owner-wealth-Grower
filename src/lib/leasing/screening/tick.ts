@@ -6,13 +6,14 @@
  * SCREENING_NOTIFY_PHONE: Stephen's cell (E.164); he alone approves.
  * SCREENING_FYI_PHONES: optional, comma-separated (E.164): staff who get the same score as an FYI (George, Dec 2 2026). Texts follow Ava's go-live switch (LEASING_LIVE /
  * LEASING_TEST_NUMBERS), so add his number to LEASING_TEST_NUMBERS if Ava is still in dry run.
+ * SCREENING_FULL_REPORT: "on" scores from the full AmRent report (criminal and collection detail); default off.
  * First run records every screening already in Rent Manager as BASELINE and scores none of them.
  */
 import { prisma } from "@/lib/prisma";
 import { rmEnabled } from "../rentmanager";
 import { sendSms, twilioRestConfigured } from "../twilio";
 import { listScreenings } from "./reader";
-import { readResults, scoreRmResults } from "./rm-results";
+import { scoreOne } from "./full";
 import { type ScreeningScore } from "./score";
 
 export function screeningReviewEnabled(): boolean {
@@ -61,9 +62,8 @@ export async function runScreeningTick(now = Date.now()): Promise<{ scored: numb
   for (const s of screenings) {
     if (!s.id || s.id <= baseline || done.has(s.id)) continue;
     try {
-      const got = await readResults(s.id, s.rent);
-      if (!got.results) { skipped++; continue; } // no AmRent decision yet; try again next run
-      const r = scoreRmResults(got.results, { applicant: s.applicant, id: s.id });
+      const r = await scoreOne({ id: s.id, applicant: s.applicant, rent: s.rent }); // full report only when SCREENING_FULL_REPORT="on"
+      if (!r) { skipped++; continue; } // no AmRent decision yet; try again next run
       const row = await prisma.screeningReview.create({ data: { rmScreeningId: s.id, applicant: s.applicant, score: r.score, reason: r.reason } });
       const to = process.env.SCREENING_NOTIFY_PHONE;
       if (to && twilioRestConfigured() && (await sendSms(to, ownerText(s.id, r)).catch(() => false)))
